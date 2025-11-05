@@ -3,12 +3,16 @@ import java.rmi.RemoteException;
 import java.util.List;
 
 public interface IServidor extends Remote {
-    // Registro de un nuevo cliente
-    void registrarCliente(ICliente cliente, String nombre) throws RemoteException;
+    boolean registrarUsuario(String usuario, String contrasena) throws RemoteException;
+    boolean login(String usuario, String contrasena, ICliente clienteRef) throws RemoteException;
+    void logout(String usuario) throws RemoteException;
 
-    // Desconexión de un cliente
-    void desconectarCliente(String nombre) throws RemoteException;
+    List<String> obtenerAmigosEnLinea(String usuario) throws RemoteException;
+    ICliente obtenerReferenciaCliente(String usuario) throws RemoteException;
 
-    // Obtener lista de usuarios conectados
-    List<String> obtenerUsuariosConectados() throws RemoteException;
+    boolean enviarSolicitudAmistad(String deUsuario, String aUsuario) throws RemoteException;
+    boolean aceptarSolicitudAmistad(String usuario, String amigo) throws RemoteException;
+
+    // devuelve la lista de solicitudes pendiente para ese usuario
+    List<String> obtenerSolicitudes(String usuario) throws RemoteException;
 }

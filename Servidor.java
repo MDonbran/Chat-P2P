@@ -8,7 +8,7 @@ public class Servidor {
             LocateRegistry.createRegistry(puerto);
             ImplServidor servidor = new ImplServidor();
             Naming.rebind("rmi://localhost:" + puerto + "/ChatServidor", servidor);
-            System.out.println("Servidor RMI activo en puerto " + puerto);
+            System.out.println("Servidor RMI iniciado en puerto " + puerto);
         } catch (Exception e) {
             e.printStackTrace();
         }

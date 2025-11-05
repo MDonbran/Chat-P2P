@@ -2,12 +2,9 @@ import java.rmi.Remote;
 import java.rmi.RemoteException;
 
 public interface ICliente extends Remote {
-    // Recibir notificación del servidor (nuevo cliente, desconexión, etc.)
-    void notificar(String mensaje) throws RemoteException;
-
-    // Recibir mensaje directo de otro cliente
-    void recibirMensaje(String emisor, String mensaje) throws RemoteException;
-
-    // Obtener nombre de usuario
-    String getNombre() throws RemoteException;
+    void recibirMensaje(String origen, String mensaje) throws RemoteException;
+    void notificarConexion(String usuario) throws RemoteException;
+    void notificarDesconexion(String usuario) throws RemoteException;
+    void recibirSolicitudAmistad(String deUsuario) throws RemoteException;
+    void notificarAmistadAceptada(String usuario) throws RemoteException;
 }
