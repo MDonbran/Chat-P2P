@@ -2,374 +2,204 @@ import javax.swing.*;
 import java.awt.*;
 import java.awt.event.*;
 import java.rmi.Naming;
-import java.util.List;
 
 public class Cliente {
     private static IServidor servidor;
     private static ImplCliente implCliente;
     private static String usuario;
-    
-    // UI components
     private static JFrame mainFrame;
     private static JTextArea chatArea;
     private static DefaultListModel<String> modeloAmigos;
     private static JList<String> listaAmigos;
-    private static JLabel statusLabel;
 
     public static void main(String[] args) {
-        connectToServer();
+        // Iniciar configuración de conexión
+        SwingUtilities.invokeLater(() -> mostrarConfigConexion());
     }
 
-    private static void connectToServer() {
+    private static void mostrarConfigConexion() {
+        // Mostrar diálogo para configurar la conexión al servidor
+        JDialog configDialog = new JDialog((JFrame) null, "Configuración", true);
+        configDialog.setLayout(new GridLayout(3, 2, 5, 5));
+        configDialog.setSize(300, 150);
+        configDialog.setLocationRelativeTo(null);
+
+        // Campos de entrada para IP y puerto (con valores por defecto)
+        JTextField tfIp = new JTextField("localhost");
+        JTextField tfPuerto = new JTextField("1099");
+        
+        // Etiquetas y campos
+        configDialog.add(new JLabel("IP Servidor:"));
+        configDialog.add(tfIp);
+        configDialog.add(new JLabel("Puerto:"));
+        configDialog.add(tfPuerto);
+        configDialog.add(new JLabel());
+        
+        // Botón para conectar al servidor
+        JButton btnConectar = new JButton("Conectar");
+        configDialog.add(btnConectar);
+
+        btnConectar.addActionListener(e -> {
+            String ip = tfIp.getText().trim();
+            String puerto = tfPuerto.getText().trim();
+            conectarServidor(ip, puerto, configDialog);
+        });
+
+        configDialog.setVisible(true);
+    }
+
+    private static void conectarServidor(String ip, String puerto, JDialog dialog) {
+        // Intentar conectar al servidor RMI
         try {
-            servidor = (IServidor) Naming.lookup("rmi://localhost:1099/ChatServidor");
-            SwingUtilities.invokeLater(Cliente::showLoginDialog);
+            // Construir la URL RMI
+            String rmiUrl = "rmi://" + ip + ":" + puerto + "/ChatServidor";
+            servidor = (IServidor) Naming.lookup(rmiUrl);
+            dialog.dispose();
+            // Mostrar diálogo de login/registro
+            mostrarLogin();
         } catch (Exception e) {
-            JOptionPane.showMessageDialog(null, 
-                "No se pudo conectar al servidor RMI.\nAsegúrate de que el servidor esté ejecutándose.\nError: " + e.getMessage());
-            System.exit(1);
+            JOptionPane.showMessageDialog(dialog, "Error conectando: " + e.getMessage());
         }
     }
 
-    private static void showLoginDialog() {
-        JDialog loginDialog = new JDialog((JFrame) null, "Sistema de Mensajería", true);
-        loginDialog.setLayout(new BorderLayout());
-        loginDialog.setSize(350, 200);
+    private static void mostrarLogin() {
+        // Mostrar diálogo de login y registro
+        JDialog loginDialog = new JDialog((JFrame) null, "Login", true);
+        loginDialog.setLayout(new GridLayout(3, 2, 5, 5));
+        loginDialog.setSize(300, 150);
         loginDialog.setLocationRelativeTo(null);
 
-        JPanel panel = new JPanel(new GridLayout(3, 2, 5, 5));
-        panel.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
-        
         JTextField tfUser = new JTextField();
         JPasswordField pfPass = new JPasswordField();
         
-        panel.add(new JLabel("Usuario:"));
-        panel.add(tfUser);
-        panel.add(new JLabel("Contraseña:"));
-        panel.add(pfPass);
-        panel.add(new JLabel()); // espacio vacío
-        JCheckBox showPassword = new JCheckBox("Mostrar contraseña");
-        panel.add(showPassword);
+        loginDialog.add(new JLabel("Usuario:"));
+        loginDialog.add(tfUser);
+        loginDialog.add(new JLabel("Contraseña:"));
+        loginDialog.add(pfPass);
+        
+        JButton btnLogin = new JButton("Login");
+        JButton btnRegistro = new JButton("Registro");
+        loginDialog.add(btnLogin);
+        loginDialog.add(btnRegistro);
 
-        showPassword.addActionListener(e -> {
-            pfPass.setEchoChar(showPassword.isSelected() ? (char) 0 : '•');
-        });
-
-        JPanel buttonPanel = new JPanel(new FlowLayout());
-        JButton btnLogin = new JButton("Iniciar Sesión");
-        JButton btnRegister = new JButton("Registrarse");
-        JButton btnExit = new JButton("Salir");
-
-        buttonPanel.add(btnLogin);
-        buttonPanel.add(btnRegister);
-        buttonPanel.add(btnExit);
-
-        loginDialog.add(panel, BorderLayout.CENTER);
-        loginDialog.add(buttonPanel, BorderLayout.SOUTH);
-
-        // Acciones de los botones
         btnLogin.addActionListener(e -> {
             usuario = tfUser.getText().trim();
             String contraseña = new String(pfPass.getPassword());
-            handleLogin(usuario, contraseña, false, loginDialog);
+            // Manejar login
+            manejarLogin(usuario, contraseña, false, loginDialog);
         });
 
-        btnRegister.addActionListener(e -> {
+        btnRegistro.addActionListener(e -> {
             usuario = tfUser.getText().trim();
             String contraseña = new String(pfPass.getPassword());
-            handleLogin(usuario, contraseña, true, loginDialog);
+            // Manejar registro
+            manejarLogin(usuario, contraseña, true, loginDialog);
         });
-
-        btnExit.addActionListener(e -> System.exit(0));
-
-        // Enter para login
-        tfUser.addActionListener(e -> pfPass.requestFocus());
-        pfPass.addActionListener(e -> btnLogin.doClick());
 
         loginDialog.setVisible(true);
     }
 
-    private static void handleLogin(String user, String password, boolean isRegister, JDialog dialog) {
+    private static void manejarLogin(String user, String password, boolean esRegistro, JDialog dialog) {
+        // Validar entradas
         if (user.isEmpty() || password.isEmpty()) {
-            JOptionPane.showMessageDialog(dialog, "Usuario y contraseña son requeridos.");
+            JOptionPane.showMessageDialog(dialog, "Usuario y contraseña requeridos");
             return;
         }
-
+        // Intentar login o registro
         try {
-            if (isRegister) {
+            if (esRegistro) {
+                // Registrar nuevo usuario
                 boolean success = servidor.registrarUsuario(user, password);
                 if (success) {
-                    JOptionPane.showMessageDialog(dialog, "Registro exitoso. Ahora puedes iniciar sesión.");
+                    JOptionPane.showMessageDialog(dialog, "Registro exitoso");
                 } else {
-                    JOptionPane.showMessageDialog(dialog, "El usuario ya existe.");
+                    JOptionPane.showMessageDialog(dialog, "Usuario ya existe");
                 }
             } else {
-                prepareMainUI();
-                implCliente = new ImplCliente(user, chatArea, modeloAmigos);
+                // Preparar UI principal
+                prepararUI();
+                // Crear referencia del cliente
+                implCliente = new ImplCliente(user, chatArea, modeloAmigos, servidor);
                 boolean logged = servidor.login(user, password, implCliente);
-                
+                // Manejar resultado del login
                 if (logged) {
                     usuario = user;
                     dialog.dispose();
-                    chatArea.append("=== Conectado como: " + usuario + " ===\n");
-                    actualizarAmigos();
+                    chatArea.append("Conectado como: " + usuario + "\n");
+                    implCliente.actualizarAmigos();
                     mainFrame.setVisible(true);
                 } else {
-                    JOptionPane.showMessageDialog(dialog, "Credenciales incorrectas.");
+                    JOptionPane.showMessageDialog(dialog, "Credenciales incorrectas");
                 }
             }
         } catch (Exception ex) {
             JOptionPane.showMessageDialog(dialog, "Error: " + ex.getMessage());
-            ex.printStackTrace();
         }
     }
 
-    private static void prepareMainUI() {
+    private static void prepararUI() {
+        // Configurar la interfaz principal del cliente
         mainFrame = new JFrame("Chat - " + usuario);
         mainFrame.setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
         mainFrame.setSize(800, 500);
         mainFrame.setLayout(new BorderLayout());
 
-        // Panel de estado
-        statusLabel = new JLabel(" Conectando...");
-        statusLabel.setBorder(BorderFactory.createLoweredBevelBorder());
-        mainFrame.add(statusLabel, BorderLayout.SOUTH);
-
-        // Área de chat
         chatArea = new JTextArea();
         chatArea.setEditable(false);
-        chatArea.setFont(new Font("Monospaced", Font.PLAIN, 12));
         JScrollPane scroll = new JScrollPane(chatArea);
         mainFrame.add(scroll, BorderLayout.CENTER);
 
-        // Lista de amigos
         modeloAmigos = new DefaultListModel<>();
         listaAmigos = new JList<>(modeloAmigos);
-        listaAmigos.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        listaAmigos.setFont(new Font("SansSerif", Font.PLAIN, 12));
-        
         JScrollPane scrollAmigos = new JScrollPane(listaAmigos);
         scrollAmigos.setPreferredSize(new Dimension(200, 0));
         scrollAmigos.setBorder(BorderFactory.createTitledBorder("Amigos Conectados"));
         mainFrame.add(scrollAmigos, BorderLayout.EAST);
 
-        // Panel de envío de mensajes
         JPanel bottomPanel = new JPanel(new BorderLayout());
         JTextField tfMsg = new JTextField();
         JButton btnEnviar = new JButton("Enviar");
-        btnEnviar.setPreferredSize(new Dimension(80, 30));
-        
         bottomPanel.add(tfMsg, BorderLayout.CENTER);
         bottomPanel.add(btnEnviar, BorderLayout.EAST);
         mainFrame.add(bottomPanel, BorderLayout.SOUTH);
 
-        // Barra de herramientas
         JToolBar toolBar = new JToolBar();
-        toolBar.setFloatable(false);
-        
-        JButton btnBuscar = new JButton("Buscar Usuario");
-        JButton btnSolicitudes = new JButton("Solicitudes Pendientes");
-        JButton btnChat = new JButton("Chat Privado");
-        JButton btnActualizar = new JButton("Actualizar");
+        JButton btnBuscar = new JButton("Buscar");
+        JButton btnSolicitudes = new JButton("Solicitudes");
+        JButton btnChat = new JButton("Chat");
+        JButton btnContrasena = new JButton("Cambiar Contraseña");
         JButton btnSalir = new JButton("Salir");
-
+        
         toolBar.add(btnBuscar);
         toolBar.add(btnSolicitudes);
         toolBar.add(btnChat);
-        toolBar.add(btnActualizar);
-        toolBar.add(Box.createHorizontalGlue());
+        toolBar.add(btnContrasena);
         toolBar.add(btnSalir);
-
         mainFrame.add(toolBar, BorderLayout.NORTH);
 
-        // Listeners
-        btnEnviar.addActionListener(e -> enviarMensajeRapido(tfMsg));
-        tfMsg.addActionListener(e -> enviarMensajeRapido(tfMsg));
+        btnEnviar.addActionListener(e -> implCliente.enviarMensajeRapido(listaAmigos.getSelectedValue(), tfMsg));
+        tfMsg.addActionListener(e -> implCliente.enviarMensajeRapido(listaAmigos.getSelectedValue(), tfMsg));
 
-        btnBuscar.addActionListener(e -> buscarUsuario());
-        btnSolicitudes.addActionListener(e -> gestionarSolicitudes());
-        btnChat.addActionListener(e -> abrirChatPrivado());
-        btnActualizar.addActionListener(e -> actualizarAmigos());
+        btnBuscar.addActionListener(e -> implCliente.buscarUsuario());
+        btnSolicitudes.addActionListener(e -> implCliente.gestionarSolicitudes());
+        btnChat.addActionListener(e -> implCliente.abrirChatPrivado(listaAmigos.getSelectedValue()));
+        btnContrasena.addActionListener(e -> implCliente.cambiarContrasena());
         btnSalir.addActionListener(e -> salir());
 
         mainFrame.addWindowListener(new WindowAdapter() {
-            @Override
             public void windowClosing(WindowEvent e) {
                 salir();
             }
         });
 
-        // Centrar ventana
         mainFrame.setLocationRelativeTo(null);
     }
 
-    private static void enviarMensajeRapido(JTextField tfMsg) {
-        String dest = listaAmigos.getSelectedValue();
-        if (dest == null) {
-            JOptionPane.showMessageDialog(mainFrame, "Selecciona un amigo de la lista.");
-            return;
-        }
-        
-        String msg = tfMsg.getText().trim();
-        if (msg.isEmpty()) return;
-        
-        try {
-            ICliente receptor = servidor.obtenerReferenciaCliente(dest);
-            if (receptor != null) {
-                receptor.recibirMensaje(usuario, msg);
-                chatArea.append("Tú -> " + dest + ": " + msg + "\n");
-                tfMsg.setText("");
-            } else {
-                chatArea.append("[Error] " + dest + " no está conectado.\n");
-            }
-        } catch (Exception ex) {
-            chatArea.append("[Error] No se pudo enviar el mensaje.\n");
-        }
-    }
-
-    private static void buscarUsuario() {
-        String target = JOptionPane.showInputDialog(mainFrame, 
-            "Ingresa el nombre de usuario para enviar solicitud:", "Buscar Usuario", JOptionPane.QUESTION_MESSAGE);
-        
-        if (target == null || target.trim().isEmpty()) return;
-        
-        target = target.trim();
-        if (target.equals(usuario)) {
-            JOptionPane.showMessageDialog(mainFrame, "No puedes enviarte una solicitud a ti mismo.");
-            return;
-        }
-
-        try {
-            boolean ok = servidor.enviarSolicitudAmistad(usuario, target);
-            if (ok) {
-                chatArea.append("[Sistema] Solicitud enviada a " + target + "\n");
-            } else {
-                chatArea.append("[Sistema] No se pudo enviar la solicitud.\n");
-            }
-        } catch (Exception ex) {
-            chatArea.append("[Error] Error al enviar solicitud.\n");
-        }
-    }
-
-    private static void gestionarSolicitudes() {
-        try {
-            List<String> pendientes = servidor.obtenerSolicitudes(usuario);
-            if (pendientes.isEmpty()) {
-                JOptionPane.showMessageDialog(mainFrame, "No tienes solicitudes pendientes.");
-                return;
-            }
-
-            String mensaje = "Solicitudes pendientes:\n" + String.join("\n", pendientes);
-            int option = JOptionPane.showOptionDialog(mainFrame, 
-                mensaje, "Solicitudes de Amistad", 
-                JOptionPane.YES_NO_OPTION, JOptionPane.INFORMATION_MESSAGE, 
-                null, new String[]{"Aceptar Todas", "Gestionar Individualmente"}, "Gestionar Individualmente");
-
-            if (option == 0) {
-                // Aceptar todas
-                for (String solicitante : pendientes) {
-                    servidor.aceptarSolicitudAmistad(usuario, solicitante);
-                }
-                chatArea.append("[Sistema] Todas las solicitudes aceptadas.\n");
-                actualizarAmigos();
-            } else if (option == 1) {
-                // Gestionar individualmente
-                String elegido = (String) JOptionPane.showInputDialog(mainFrame, 
-                    "Selecciona una solicitud para aceptar:", "Gestionar Solicitudes",
-                    JOptionPane.QUESTION_MESSAGE, null, pendientes.toArray(), pendientes.get(0));
-                
-                if (elegido != null) {
-                    boolean ok = servidor.aceptarSolicitudAmistad(usuario, elegido);
-                    if (ok) {
-                        chatArea.append("[Sistema] Solicitud de " + elegido + " aceptada.\n");
-                        actualizarAmigos();
-                    }
-                }
-            }
-        } catch (Exception ex) {
-            chatArea.append("[Error] Error gestionando solicitudes.\n");
-        }
-    }
-
-    private static void abrirChatPrivado() {
-        String dest = listaAmigos.getSelectedValue();
-        if (dest == null) {
-            JOptionPane.showMessageDialog(mainFrame, "Selecciona un amigo de la lista.");
-            return;
-        }
-        abrirVentanaChat(dest);
-    }
-
-    private static void abrirVentanaChat(String destinatario) {
-        JFrame chatFrame = new JFrame("Chat con " + destinatario);
-        chatFrame.setSize(500, 400);
-        chatFrame.setLayout(new BorderLayout());
-        chatFrame.setLocationRelativeTo(mainFrame);
-
-        JTextArea chatArea = new JTextArea();
-        chatArea.setEditable(false);
-        chatArea.setFont(new Font("Monospaced", Font.PLAIN, 12));
-        
-        JTextField inputField = new JTextField();
-        JButton sendButton = new JButton("Enviar");
-        
-        JScrollPane scrollPane = new JScrollPane(chatArea);
-        JPanel inputPanel = new JPanel(new BorderLayout());
-        inputPanel.add(inputField, BorderLayout.CENTER);
-        inputPanel.add(sendButton, BorderLayout.EAST);
-
-        chatFrame.add(scrollPane, BorderLayout.CENTER);
-        chatFrame.add(inputPanel, BorderLayout.SOUTH);
-
-        sendButton.addActionListener(e -> enviarMensajePrivado(destinatario, inputField, chatArea));
-        inputField.addActionListener(e -> enviarMensajePrivado(destinatario, inputField, chatArea));
-
-        chatFrame.setVisible(true);
-    }
-
-    private static void enviarMensajePrivado(String dest, JTextField input, JTextArea area) {
-        String msg = input.getText().trim();
-        if (msg.isEmpty()) return;
-        
-        try {
-            ICliente receptor = servidor.obtenerReferenciaCliente(dest);
-            if (receptor != null) {
-                receptor.recibirMensaje(usuario, msg);
-                area.append("Tú: " + msg + "\n");
-                input.setText("");
-            } else {
-                area.append("[Sistema] " + dest + " no está conectado.\n");
-            }
-        } catch (Exception ex) {
-            area.append("[Error] No se pudo enviar el mensaje.\n");
-        }
-    }
-
-    private static void actualizarAmigos() {
-        try {
-            modeloAmigos.clear();
-            List<String> online = servidor.obtenerAmigosEnLinea(usuario);
-            for (String amigo : online) {
-                modeloAmigos.addElement(amigo);
-            }
-            statusLabel.setText(" Conectado como: " + usuario + " | Amigos en línea: " + online.size());
-        } catch (Exception ex) {
-            chatArea.append("[Error] Error al actualizar lista de amigos.\n");
-        }
-    }
-
     private static void salir() {
-        int confirm = JOptionPane.showConfirmDialog(mainFrame, 
-            "¿Estás seguro de que quieres salir?", "Confirmar Salida", 
-            JOptionPane.YES_NO_OPTION);
-        
-        if (confirm == JOptionPane.YES_OPTION) {
-            try {
-                servidor.logout(usuario);
-            } catch (Exception ex) {
-                // Ignorar errores al salir
-            }
-            System.exit(0);
-        }
+        // Manejar salida del cliente
+        try {
+            servidor.logout(usuario);
+        } catch (Exception ex) {}
+        System.exit(0);
     }
 }

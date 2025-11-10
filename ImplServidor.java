@@ -2,323 +2,222 @@ import java.rmi.server.UnicastRemoteObject;
 import java.rmi.RemoteException;
 import java.util.*;
 import java.io.*;
-import java.nio.file.*;
 
 public class ImplServidor extends UnicastRemoteObject implements IServidor {
-    private static final long serialVersionUID = 1L;
     private final String FICHERO = "usuarios.txt";
-    private final String BACKUP_DIR = "backups";
-
-    // Estructuras en memoria
-    private final Map<String, String> usuarios = new HashMap<>();          // usuario -> contraseña
-    private final Map<String, Set<String>> amigos = new HashMap<>();       // usuario -> conjunto de amigos
-    private final Map<String, Set<String>> solicitudes = new HashMap<>();  // usuario -> solicitudes pendientes
-    private final Map<String, ICliente> enLinea = new HashMap<>();         // usuario -> referencia RMI
+    private final Map<String,String> usuarios = new HashMap<>();
+    private final Map<String,Set<String>> amigos = new HashMap<>();
+    private final Map<String,Set<String>> solicitudes = new HashMap<>();
+    private final Map<String,ICliente> enLinea = new HashMap<>();
 
     public ImplServidor() throws RemoteException {
         super();
-        crearBackupDir();
-        cargarDatos();
-        System.out.println("Servidor iniciado. Usuarios cargados: " + usuarios.size());
+        cargar();
     }
 
-    private void crearBackupDir() {
-        try {
-            Files.createDirectories(Paths.get(BACKUP_DIR));
-        } catch (IOException e) {
-            System.err.println("No se pudo crear directorio de backups: " + e.getMessage());
-        }
-    }
-
-    private synchronized void cargarDatos() {
+    private synchronized void cargar() {
+        // Cargar datos de usuarios desde el fichero
         usuarios.clear();
         amigos.clear();
         solicitudes.clear();
-        
-        Path archivo = Paths.get(FICHERO);
-        if (!Files.exists(archivo)) {
-            System.out.println("Archivo de usuarios no encontrado. Se creará uno nuevo.");
-            return;
-        }
-
-        try (BufferedReader br = Files.newBufferedReader(archivo)) {
+        File f = new File(FICHERO);
+        if (!f.exists()) return;
+        // Leer el fichero línea por línea
+        try (BufferedReader br = new BufferedReader(new FileReader(f))) {
             String linea;
-            int contador = 0;
             while ((linea = br.readLine()) != null) {
+                // Procesar cada línea del fichero
                 if (linea.trim().isEmpty()) continue;
-                
-                String[] partes = linea.split(";", -1);
-                if (partes.length < 4) {
-                    System.err.println("Línea inválida: " + linea);
-                    continue;
-                }
-
-                String usuario = partes[0].trim();
-                String contraseña = partes[1].trim();
-                String amigosStr = partes[2].trim();
-                String solicitudesStr = partes[3].trim();
-
-                usuarios.put(usuario, contraseña);
-
-                // Cargar amigos
-                Set<String> setAmigos = new HashSet<>();
+                // Formato: usuario;contrasena;amigo1,amigo2,...;solicitud1,solicitud2,...
+                String[] p = linea.split(";", -1);
+                String user = p.length>0? p[0].trim() : "";
+                String pass = p.length>1? p[1].trim() : "";
+                String amigosStr = p.length>2? p[2].trim() : "";
+                String solsStr = p.length>3? p[3].trim() : "";
+                // Almacenar datos en las estructuras correspondientes
+                usuarios.put(user, pass);
+                // Procesar amigos
+                Set<String> sa = new HashSet<>();
                 if (!amigosStr.isEmpty()) {
-                    Collections.addAll(setAmigos, amigosStr.split(","));
+                    for (String a : amigosStr.split(",")) if (!a.trim().isEmpty()) sa.add(a.trim());
                 }
-                amigos.put(usuario, setAmigos);
-
-                // Cargar solicitudes pendientes
-                Set<String> setSolicitudes = new HashSet<>();
-                if (!solicitudesStr.isEmpty()) {
-                    Collections.addAll(setSolicitudes, solicitudesStr.split(","));
+                amigos.put(user, sa);
+                // Procesar solicitudes
+                Set<String> ss = new HashSet<>();
+                if (!solsStr.isEmpty()) {
+                    for (String s : solsStr.split(",")) if (!s.trim().isEmpty()) ss.add(s.trim());
                 }
-                solicitudes.put(usuario, setSolicitudes);
-
-                contador++;
+                solicitudes.put(user, ss);
             }
-            System.out.println("Usuarios cargados: " + contador);
         } catch (IOException e) {
-            System.err.println("Error cargando datos: " + e.getMessage());
+            System.err.println("Error lectura: " + e.getMessage());
         }
     }
 
-    private synchronized void guardarDatos() {
-        crearBackup(); // Crear backup antes de guardar
-
+    private synchronized void guardar() {
+        // Guardar datos de usuarios en el fichero
         try (PrintWriter pw = new PrintWriter(new FileWriter(FICHERO))) {
-            for (String usuario : usuarios.keySet()) {
-                String contraseña = usuarios.get(usuario);
-                String amigosStr = String.join(",", amigos.getOrDefault(usuario, Collections.emptySet()));
-                String solicitudesStr = String.join(",", solicitudes.getOrDefault(usuario, Collections.emptySet()));
-                pw.println(usuario + ";" + contraseña + ";" + amigosStr + ";" + solicitudesStr);
+            // Escribir cada usuario en una línea
+            for (String u : usuarios.keySet()) {
+                // Formato: usuario;contrasena;amigo1,amigo2,...;solicitud1,solicitud2,...
+                String pass = usuarios.get(u);
+                String amigosStr = String.join(",", amigos.getOrDefault(u, Collections.emptySet()));
+                String solsStr = String.join(",", solicitudes.getOrDefault(u, Collections.emptySet()));
+                pw.println(u + ";" + pass + ";" + amigosStr + ";" + solsStr);
             }
-            System.out.println("Datos guardados correctamente.");
         } catch (IOException e) {
-            System.err.println("Error guardando datos: " + e.getMessage());
-        }
-    }
-
-    private void crearBackup() {
-        try {
-            String timestamp = String.valueOf(System.currentTimeMillis());
-            Path backupFile = Paths.get(BACKUP_DIR, "usuarios_backup_" + timestamp + ".txt");
-            Files.copy(Paths.get(FICHERO), backupFile, StandardCopyOption.REPLACE_EXISTING);
-        } catch (IOException e) {
-            System.err.println("Error creando backup: " + e.getMessage());
+            System.err.println("Error escritura: " + e.getMessage());
         }
     }
 
     @Override
-    public synchronized boolean registrarUsuario(String usuario, String contraseña) throws RemoteException {
-        if (usuario == null || contraseña == null || usuario.trim().isEmpty() || contraseña.trim().isEmpty()) {
-            System.out.println("[Registro Fallido] Campos vacíos para usuario: " + usuario);
-            return false;
-        }
-
-        if (usuarios.containsKey(usuario)) {
-            System.out.println("[Registro Fallido] Usuario ya existe: " + usuario);
-            return false;
-        }
-
-        usuarios.put(usuario, contraseña);
-        amigos.put(usuario, new HashSet<>());
-        solicitudes.put(usuario, new HashSet<>());
-        
-        guardarDatos();
-        System.out.println("[Registro Exitoso] Usuario: " + usuario);
+    public synchronized boolean registrarUsuario(String usuario, String contrasena) throws RemoteException {
+        // Registrar un nuevo usuario
+        // Validar entradas
+        if (usuario==null || contrasena==null) return false;
+        if (usuario.isBlank()) return false;
+        if (usuarios.containsKey(usuario)) return false;
+        // Añadir nuevo usuario
+        usuarios.put(usuario, contrasena);
+        amigos.putIfAbsent(usuario, new HashSet<>());
+        solicitudes.putIfAbsent(usuario, new HashSet<>());
+        // Guardar cambios en el fichero
+        guardar();
         return true;
     }
 
     @Override
-    public synchronized boolean login(String usuario, String contraseña, ICliente clienteRef) throws RemoteException {
-        if (!usuarios.containsKey(usuario)) {
-            System.out.println("[Login Fallido] Usuario no existe: " + usuario);
-            return false;
-        }
+    public synchronized boolean cambiarContrasena(String usuario, String viejaContrasena, String nuevaContrasena) throws RemoteException {
+        // Cambiar la contraseña de un usuario
+        // Validar entradas
+        if (!usuarios.containsKey(usuario)) return false;
+        if (!usuarios.get(usuario).equals(viejaContrasena)) return false;
+        if (nuevaContrasena == null || nuevaContrasena.trim().isEmpty()) return false;
+        // Actualizar contraseña
+        usuarios.put(usuario, nuevaContrasena);
+        // Guardar cambios en el fichero
+        guardar();
+        return true;
+    }
 
-        if (!usuarios.get(usuario).equals(contraseña)) {
-            System.out.println("[Login Fallido] Contraseña incorrecta para: " + usuario);
-            return false;
-        }
-
-        if (enLinea.containsKey(usuario)) {
-            System.out.println("[Login Fallido] Usuario ya conectado: " + usuario);
-            return false;
-        }
-
+    @Override
+    public synchronized boolean login(String usuario, String contrasena, ICliente clienteRef) throws RemoteException {
+        // Iniciar sesión de un usuario
+        // Validar entradas
+        if (!usuarios.containsKey(usuario)) return false;
+        if (!usuarios.get(usuario).equals(contrasena)) return false;
         enLinea.put(usuario, clienteRef);
-        System.out.println("[Login Exitoso] Usuario: " + usuario);
-
-        // Notificar a amigos y enviar notificaciones pendientes
-        notificarConexionAmigos(usuario, clienteRef);
-        enviarNotificacionesPendientes(usuario, clienteRef);
-
-        return true;
-    }
-
-    private void notificarConexionAmigos(String usuario, ICliente clienteRef) {
+        // Notificar a los amigos sobre la conexión
         Set<String> misAmigos = amigos.getOrDefault(usuario, Collections.emptySet());
-        
         for (String amigo : misAmigos) {
             ICliente stubAmigo = enLinea.get(amigo);
             if (stubAmigo != null) {
-                try {
-                    // Notificar al amigo que este usuario se conectó
+                try { 
                     stubAmigo.notificarConexion(usuario);
-                    // Notificar a este usuario que su amigo está conectado
-                    if (clienteRef != null) {
+                } catch (Exception ex) {}
+            }
+        }
+        // Notificar al usuario sobre amigos en línea y solicitudes pendientes
+        if (clienteRef != null) {
+            for (String amigo : misAmigos) {
+                if (enLinea.containsKey(amigo)) {
+                    try {
                         clienteRef.notificarConexion(amigo);
-                    }
-                } catch (RemoteException ex) {
-                    System.err.println("Error notificando conexión a " + amigo + ": " + ex.getMessage());
+                    } catch (Exception ex) {}
                 }
             }
         }
-    }
-
-    private void enviarNotificacionesPendientes(String usuario, ICliente clienteRef) {
-        Set<String> pendientes = solicitudes.getOrDefault(usuario, Collections.emptySet());
-        if (clienteRef != null && !pendientes.isEmpty()) {
-            for (String solicitante : new HashSet<>(pendientes)) {
-                try {
-                    clienteRef.recibirSolicitudAmistad(solicitante);
-                } catch (RemoteException ex) {
-                    System.err.println("Error enviando notificación a " + usuario + ": " + ex.getMessage());
-                }
+        // Enviar solicitudes pendientes
+        Set<String> pend = solicitudes.getOrDefault(usuario, Collections.emptySet());
+        if (pend!=null && !pend.isEmpty() && clienteRef!=null) {
+            for (String s : new HashSet<>(pend)) {
+                try { clienteRef.recibirSolicitudAmistad(s); } catch (Exception ex) {}
             }
         }
+        return true;
     }
 
     @Override
     public synchronized void logout(String usuario) throws RemoteException {
-        if (enLinea.remove(usuario) != null) {
-            System.out.println("[Logout] Usuario: " + usuario);
-            notificarDesconexionAmigos(usuario);
-        }
-    }
-
-    private void notificarDesconexionAmigos(String usuario) {
-        for (String amigo : amigos.getOrDefault(usuario, Collections.emptySet())) {
-            ICliente stubAmigo = enLinea.get(amigo);
-            if (stubAmigo != null) {
-                try {
-                    stubAmigo.notificarDesconexion(usuario);
-                } catch (RemoteException ex) {
-                    System.err.println("Error notificando desconexión a " + amigo + ": " + ex.getMessage());
-                }
+        // Cerrar sesión de un usuario
+        enLinea.remove(usuario);
+        // Notificar a los amigos sobre la desconexión
+        for (String a : amigos.getOrDefault(usuario, Collections.emptySet())) {
+            ICliente stubA = enLinea.get(a);
+            if (stubA != null) {
+                try { stubA.notificarDesconexion(usuario); } catch (Exception ex) {}
             }
         }
     }
 
     @Override
     public synchronized List<String> obtenerAmigosEnLinea(String usuario) throws RemoteException {
-        List<String> amigosConectados = new ArrayList<>();
-        Set<String> misAmigos = amigos.getOrDefault(usuario, Collections.emptySet());
-        
-        for (String amigo : misAmigos) {
-            if (enLinea.containsKey(amigo)) {
-                amigosConectados.add(amigo);
-            }
+        // Obtener lista de amigos en línea
+        List<String> res = new ArrayList<>();
+        for (String a : amigos.getOrDefault(usuario, Collections.emptySet())) {
+            if (enLinea.containsKey(a)) res.add(a);
         }
-        return amigosConectados;
+        return res;
+    }
+
+    @Override
+    public synchronized List<String> obtenerTodosAmigos(String usuario) throws RemoteException {
+        // Obtener todos los amigos de un usuario
+        return new ArrayList<>(amigos.getOrDefault(usuario, Collections.emptySet()));
     }
 
     @Override
     public synchronized ICliente obtenerReferenciaCliente(String usuario) throws RemoteException {
+        // Obtener la referencia remota del cliente
         return enLinea.get(usuario);
     }
 
     @Override
     public synchronized boolean enviarSolicitudAmistad(String deUsuario, String aUsuario) throws RemoteException {
-        // Validaciones
-        if (!usuarios.containsKey(aUsuario)) {
-            System.out.println("[Solicitud Fallida] Usuario destino no existe: " + aUsuario);
-            return false;
-        }
-
-        if (deUsuario.equals(aUsuario)) {
-            System.out.println("[Solicitud Fallida] Usuario no puede enviarse solicitud a sí mismo: " + deUsuario);
-            return false;
-        }
-
-        Set<String> amigosDelRemitente = amigos.getOrDefault(deUsuario, Collections.emptySet());
-        if (amigosDelRemitente.contains(aUsuario)) {
-            System.out.println("[Solicitud Fallida] Ya son amigos: " + deUsuario + " -> " + aUsuario);
-            return false;
-        }
-
-        // Agregar solicitud
-        solicitudes.computeIfAbsent(aUsuario, k -> new HashSet<>()).add(deUsuario);
-        
-        // Notificar al usuario destino si está conectado
+        // Enviar solicitud de amistad
+        // Validar entradas
+        if (!usuarios.containsKey(aUsuario)) return false;
+        if (amigos.getOrDefault(deUsuario, Collections.emptySet()).contains(aUsuario)) return false;
+        // Añadir solicitud pendiente
+        solicitudes.computeIfAbsent(aUsuario, k->new HashSet<>()).add(deUsuario);
         ICliente receptor = enLinea.get(aUsuario);
+        // Notificar al receptor si está en línea
         if (receptor != null) {
-            try {
-                receptor.recibirSolicitudAmistad(deUsuario);
-            } catch (RemoteException ex) {
-                System.err.println("Error notificando solicitud a " + aUsuario + ": " + ex.getMessage());
-            }
+            try { receptor.recibirSolicitudAmistad(deUsuario); } catch (Exception ex) {}
         }
-
-        guardarDatos();
-        System.out.println("[Solicitud Enviada] " + deUsuario + " -> " + aUsuario);
+        // Guardar cambios en el fichero
+        guardar();
         return true;
     }
 
     @Override
     public synchronized boolean aceptarSolicitudAmistad(String usuario, String amigo) throws RemoteException {
-        Set<String> pendientes = solicitudes.getOrDefault(usuario, new HashSet<>());
-        if (!pendientes.contains(amigo)) {
-            System.out.println("[Aceptación Fallida] Solicitud no encontrada: " + amigo + " -> " + usuario);
-            return false;
+        // Aceptar solicitud de amistad
+        // Validar entradas
+        Set<String> pend = solicitudes.getOrDefault(usuario, new HashSet<>());
+        if (!pend.contains(amigo)) return false;
+        pend.remove(amigo);
+        amigos.computeIfAbsent(usuario, k->new HashSet<>()).add(amigo);
+        amigos.computeIfAbsent(amigo, k->new HashSet<>()).add(usuario);
+        ICliente stubAmigo = enLinea.get(amigo);
+        ICliente stubUsuario = enLinea.get(usuario);
+        // Notificar al amigo sobre la nueva amistad
+        if (stubAmigo!=null) {
+            try { stubAmigo.notificarAmistadAceptada(usuario); } catch (Exception ex) {}
         }
-
-        // Remover solicitud y establecer amistad bidireccional
-        pendientes.remove(amigo);
-        amigos.computeIfAbsent(usuario, k -> new HashSet<>()).add(amigo);
-        amigos.computeIfAbsent(amigo, k -> new HashSet<>()).add(usuario);
-
-        // Notificar a ambos usuarios si están conectados
-        notificarAmistadAceptada(usuario, amigo);
-
-        guardarDatos();
-        System.out.println("[Amistad Establecida] " + usuario + " <-> " + amigo);
+        // Notificar al usuario que aceptó la solicitud
+        if (stubUsuario!=null) {
+            try { stubUsuario.notificarAmistadAceptada(amigo); } catch (Exception ex) {}
+        }
+        // Guardar cambios en el fichero
+        guardar();
         return true;
-    }
-
-    private void notificarAmistadAceptada(String usuario1, String usuario2) {
-        ICliente stub1 = enLinea.get(usuario1);
-        ICliente stub2 = enLinea.get(usuario2);
-
-        if (stub1 != null) {
-            try {
-                stub1.notificarAmistadAceptada(usuario2);
-            } catch (RemoteException ex) {
-                System.err.println("Error notificando a " + usuario1 + ": " + ex.getMessage());
-            }
-        }
-
-        if (stub2 != null) {
-            try {
-                stub2.notificarAmistadAceptada(usuario1);
-            } catch (RemoteException ex) {
-                System.err.println("Error notificando a " + usuario2 + ": " + ex.getMessage());
-            }
-        }
     }
 
     @Override
     public synchronized List<String> obtenerSolicitudes(String usuario) throws RemoteException {
-        Set<String> pendientes = solicitudes.getOrDefault(usuario, new HashSet<>());
-        return new ArrayList<>(pendientes);
-    }
-
-    // Método adicional para obtener estadísticas del servidor
-    public synchronized String obtenerEstadisticas() throws RemoteException {
-        return String.format(
-            "Usuarios registrados: %d | Usuarios conectados: %d | Relaciones de amistad: %d",
-            usuarios.size(), enLinea.size(), 
-            amigos.values().stream().mapToInt(Set::size).sum() / 2
-        );
+        // Obtener solicitudes de amistad pendientes
+        Set<String> pend = solicitudes.getOrDefault(usuario, new HashSet<>());
+        return new ArrayList<>(pend);
     }
 }
